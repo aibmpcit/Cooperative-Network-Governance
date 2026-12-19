@@ -1,30 +1,14 @@
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 import { PrismaClient } from "@prisma/client";
+import { connectionOptions } from "./db-url";
 
-function parseDatabaseUrl(url: string) {
-  // Parse mysql://user:password@host:port/database
-  const u = new URL(url);
-  return {
-    host: u.hostname,
-    port: u.port ? Number(u.port) : 3306,
-    user: u.username || "root",
-    password: u.password || "",
-    database: u.pathname.replace("/", ""),
-  };
-}
+const store = globalThis as unknown as { bmpcOisPrisma?: PrismaClient };
 
-const globalForPrisma = globalThis as unknown as {
-  prisma_v2: PrismaClient | undefined;
-};
+export const prisma =
+  store.bmpcOisPrisma ??
+  new PrismaClient({
+    // MySQL 8 signs passwords with the server's public key; allow fetching it on the local network.
+    adapter: new PrismaMariaDb({ ...connectionOptions(), allowPublicKeyRetrieval: true, connectionLimit: 10 }),
+  });
 
-function createPrismaClient() {
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) throw new Error("DATABASE_URL is not set");
-  const config = parseDatabaseUrl(dbUrl);
-  const adapter = new PrismaMariaDb(config);
-  return new PrismaClient({ adapter });
-}
-
-export const prisma = globalForPrisma.prisma_v2 ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma_v2 = prisma;
+if (process.env.NODE_ENV !== "production") store.bmpcOisPrisma = prisma;

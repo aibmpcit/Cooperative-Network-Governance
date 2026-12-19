@@ -1,24 +1,21 @@
-import { DefaultSession } from "next-auth";
+import "next-auth";
+import "next-auth/jwt";
 
 declare module "next-auth" {
   interface Session {
-    user: {
-      id: string;
-      role: string;
-      username: string;
-    } & DefaultSession["user"];
+    uid?: string;
+    sessionVersion?: number;
+    loginAt?: number;
   }
-
   interface User {
-    role: string;
-    username: string;
+    sessionVersion?: number;
   }
 }
 
 declare module "next-auth/jwt" {
   interface JWT {
-    role: string;
-    username: string;
-    id: string;
+    uid?: string;
+    sessionVersion?: number;
+    loginAt?: number;
   }
 }

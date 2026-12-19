@@ -1,23 +1,16 @@
-import { AuthProvider } from "@/components/providers/auth-provider";
-import { Sidebar } from "@/components/layout/sidebar";
-import { Header } from "@/components/layout/header";
+import { redirect } from "next/navigation";
+import { AppFrame } from "@/components/shell/frame";
+import { loadShell } from "@/lib/server/data";
+import { getCtx } from "@/lib/server/session";
+import { StoreProvider } from "@/lib/store";
 
-export default function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const ctx = await getCtx();
+  if (!ctx) redirect("/login");
+  const { db, notifications } = await loadShell(ctx);
   return (
-    <AuthProvider>
-      <div className="flex min-h-screen bg-slate-50">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-h-screen lg:min-w-0">
-          <Header />
-          <main className="flex-1 p-6">
-            {children}
-          </main>
-        </div>
-      </div>
-    </AuthProvider>
+    <StoreProvider value={{ ...ctx, db, notifications }}>
+      <AppFrame>{children}</AppFrame>
+    </StoreProvider>
   );
 }

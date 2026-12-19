@@ -1,3 +1,5 @@
+// Barbaza MPC Officers Information System (BMPC-OIS)
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -6,16 +8,20 @@ datasource db {
   provider = "mysql"
 }
 
-// ─── ENUMS ───────────────────────────────────────────────
+enum RoleCode {
+  SUPER_ADMIN
+  BOARD_SECRETARY
+  HR_DEV
+}
 
-enum UserStatus {
+enum ActiveStatus {
   ACTIVE
   INACTIVE
 }
 
-enum OfficerStatus {
-  ACTIVE
-  INACTIVE
+enum Sex {
+  Male
+  Female
 }
 
 enum TrainingStatus {
@@ -29,257 +35,375 @@ enum TrainingMode {
   VIRTUAL
 }
 
-enum ReferenceStatus {
-  ACTIVE
-  INACTIVE
+enum Attendance {
+  PENDING
+  PRESENT
+  ABSENT
 }
 
-// ─── ROLES ───────────────────────────────────────────────
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  FAILED_LOGIN
+  CREATE
+  UPDATE
+  DELETE
+  RESTORE
+  STATUS_CHANGE
+  PASSWORD_RESET
+  EXPORT
+}
+
+// ─── Accounts ────────────────────────────────────────────
 
 model Role {
-  id          Int      @id @default(autoincrement())
-  name        String   @unique @db.VarChar(100)
-  description String?  @db.VarChar(255)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  users       User[]
-  notifications Notification[]
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  code      RoleCode @unique
+  name      String   @unique @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users User[]
 
   @@map("roles")
 }
 
-// ─── USERS ───────────────────────────────────────────────
-
 model User {
-  id           Int        @id @default(autoincrement())
-  fullName     String     @map("full_name") @db.VarChar(255)
-  username     String     @unique @db.VarChar(100)
-  email        String     @unique @db.VarChar(255)
-  passwordHash String     @map("password_hash") @db.VarChar(255)
-  roleId       Int        @map("role_id")
-  status       UserStatus @default(ACTIVE)
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
-  deletedAt    DateTime?  @map("deleted_at")
-  deletedBy    Int?       @map("deleted_by")
+  id             String       @id @default(cuid()) @db.VarChar(30)
+  fullName       String       @map("full_name") @db.VarChar(120)
+  username       String       @unique @db.VarChar(30)
+  email          String       @unique @db.VarChar(191)
+  passwordHash   String       @map("password_hash") @db.VarChar(100)
+  roleId         String       @map("role_id") @db.VarChar(30)
+  status         ActiveStatus @default(ACTIVE)
+  lastLoginAt    DateTime?    @map("last_login_at")
+  /// Raised when the password changes, so older sessions stop working.
+  sessionVersion Int          @default(1) @map("session_version")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  deletedBy      String?      @map("deleted_by") @db.VarChar(30)
+  restoredAt     DateTime?    @map("restored_at")
+  restoredBy     String?      @map("restored_by") @db.VarChar(30)
 
-  role      Role       @relation(fields: [roleId], references: [id])
-  auditLogs AuditLog[]
+  role          Role                  @relation(fields: [roleId], references: [id])
+  auditLogs     AuditLog[]
   notifications Notification[]
+  statusChanges OfficerStatusChange[]
 
+  @@index([deletedAt])
   @@map("users")
 }
 
-// ─── OFFICERS ────────────────────────────────────────────
+// ─── Officers ────────────────────────────────────────────
 
 model Officer {
-  id             Int           @id @default(autoincrement())
-  idNo           String?       @unique @map("id_no") @db.VarChar(50)
-  lastName       String        @map("last_name") @db.VarChar(100)
-  firstName      String        @map("first_name") @db.VarChar(100)
-  middleName     String?       @map("middle_name") @db.VarChar(100)
-  contactNo      String?       @map("contact_no") @db.VarChar(50)
-  dateOfBirth    DateTime?     @map("date_of_birth") @db.Date
-  civilStatus    String?       @map("civil_status") @db.VarChar(50)
-  address        String?       @db.Text
-  photoUrl       String?       @map("photo_url") @db.VarChar(500)
-  spouse         String?       @db.VarChar(255)
-  status         OfficerStatus @default(ACTIVE)
-  inactiveReason String?       @map("inactive_reason") @db.Text
-  inactiveDate   DateTime?     @map("inactive_date") @db.Date
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-  deletedAt      DateTime?     @map("deleted_at")
-  deletedBy      Int?          @map("deleted_by")
-  restoredAt     DateTime?     @map("restored_at")
-  restoredBy     Int?          @map("restored_by")
+  id             String       @id @default(cuid()) @db.VarChar(30)
+  officerNo      String       @unique @map("officer_no") @db.VarChar(30)
+  lastName       String       @map("last_name") @db.VarChar(60)
+  firstName      String       @map("first_name") @db.VarChar(60)
+  middleName     String       @default("") @map("middle_name") @db.VarChar(60)
+  suffix         String       @default("") @db.VarChar(10)
+  dateOfBirth    DateTime?    @map("date_of_birth") @db.Date
+  sex            Sex
+  civilStatusId  String?      @map("civil_status_id") @db.VarChar(30)
+  contactNumber  String       @default("") @map("contact_number") @db.VarChar(30)
+  email          String       @default("") @db.VarChar(191)
+  address        String       @default("") @db.VarChar(255)
+  /// Random stored file name, served through /api/files after a role check.
+  photo          String?      @db.VarChar(100)
+  spouseName     String       @default("") @map("spouse_name") @db.VarChar(120)
+  occupation     String       @default("") @db.VarChar(120)
+  employer       String       @default("") @db.VarChar(120)
+  membershipDate DateTime?    @map("membership_date") @db.Date
+  status         ActiveStatus @default(ACTIVE)
+  endOfTerm      DateTime?    @map("end_of_term") @db.Date
+  inactiveReason String       @default("") @map("inactive_reason") @db.VarChar(500)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  deletedBy      String?      @map("deleted_by") @db.VarChar(30)
+  restoredAt     DateTime?    @map("restored_at")
+  restoredBy     String?      @map("restored_by") @db.VarChar(30)
 
-  terms              OfficerTerm[]
-  dependents         Dependent[]
-  education          OfficerEducation[]
-  trainingAttendance TrainingAttendee[]
+  civilStatus   CivilStatus?          @relation(fields: [civilStatusId], references: [id], onDelete: Restrict)
+  terms         OfficerTerm[]
+  dependents    Dependent[]
+  education     OfficerEducation[]
+  statusChanges OfficerStatusChange[]
+  attendances   TrainingAttendee[]
 
+  @@index([lastName, firstName])
+  @@index([deletedAt, status])
   @@map("officers")
 }
 
-// ─── OFFICER TERMS ───────────────────────────────────────
-
+/// One row per assignment. Rows are closed, never overwritten.
 model OfficerTerm {
-  id          Int       @id @default(autoincrement())
-  officerId   Int       @map("officer_id")
-  positionId  Int?      @map("position_id")
-  committeeId Int?      @map("committee_id")
-  branchId    Int?      @map("branch_id")
-  unit        String?   @db.VarChar(100)
-  role        String?   @db.VarChar(100)
-  termStart   DateTime? @map("term_start") @db.Date
-  termEnd     DateTime? @map("term_end") @db.Date
-  isCurrent   Boolean   @default(true) @map("is_current")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  id              String    @id @default(cuid()) @db.VarChar(30)
+  officerId       String    @map("officer_id") @db.VarChar(30)
+  committeeId     String    @map("committee_id") @db.VarChar(30)
+  positionId      String    @map("position_id") @db.VarChar(30)
+  committeeRoleId String?   @map("committee_role_id") @db.VarChar(30)
+  branchId        String    @map("branch_id") @db.VarChar(30)
+  unitId          String?   @map("unit_id") @db.VarChar(30)
+  termStart       DateTime  @map("term_start") @db.Date
+  termEnd         DateTime? @map("term_end") @db.Date
+  isCurrent       Boolean   @default(true) @map("is_current")
+  remarks         String    @default("") @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  officer   Officer    @relation(fields: [officerId], references: [id], onDelete: Cascade)
-  position  Position?  @relation(fields: [positionId], references: [id])
-  committee Committee? @relation(fields: [committeeId], references: [id])
-  branch    Branch?    @relation(fields: [branchId], references: [id])
+  officer       Officer        @relation(fields: [officerId], references: [id], onDelete: Restrict)
+  committee     Committee      @relation(fields: [committeeId], references: [id], onDelete: Restrict)
+  position      Position       @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  committeeRole CommitteeRole? @relation(fields: [committeeRoleId], references: [id], onDelete: Restrict)
+  branch        Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  unit          Unit?          @relation(fields: [unitId], references: [id], onDelete: Restrict)
 
+  @@index([isCurrent, termEnd])
+  @@index([committeeId, positionId, termStart])
   @@map("officer_terms")
 }
 
-// ─── DEPENDENTS ──────────────────────────────────────────
-
 model Dependent {
-  id           Int    @id @default(autoincrement())
-  officerId    Int    @map("officer_id")
-  name         String @db.VarChar(255)
-  relationship String @db.VarChar(100)
+  id           String    @id @default(cuid()) @db.VarChar(30)
+  officerId    String    @map("officer_id") @db.VarChar(30)
+  name         String    @db.VarChar(120)
+  relationship String    @db.VarChar(40)
+  dateOfBirth  DateTime? @map("date_of_birth") @db.Date
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
   officer Officer @relation(fields: [officerId], references: [id], onDelete: Cascade)
 
   @@map("dependents")
 }
 
-// ─── OFFICER EDUCATION ───────────────────────────────────
-
 model OfficerEducation {
-  id            Int     @id @default(autoincrement())
-  officerId     Int     @map("officer_id")
-  attainment    String  @db.VarChar(255)
-  institution   String? @db.VarChar(255)
-  yearGraduated Int?    @map("year_graduated")
+  id            String   @id @default(cuid()) @db.VarChar(30)
+  officerId     String   @map("officer_id") @db.VarChar(30)
+  attainmentId  String   @map("attainment_id") @db.VarChar(30)
+  school        String   @db.VarChar(160)
+  course        String   @default("") @db.VarChar(160)
+  yearGraduated Int?     @map("year_graduated")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
-  officer Officer @relation(fields: [officerId], references: [id], onDelete: Cascade)
+  officer    Officer               @relation(fields: [officerId], references: [id], onDelete: Cascade)
+  attainment EducationalAttainment @relation(fields: [attainmentId], references: [id], onDelete: Restrict)
 
   @@map("officer_education")
 }
 
-// ─── REFERENCE TABLES ────────────────────────────────────
+model OfficerStatusChange {
+  id            String       @id @default(cuid()) @db.VarChar(30)
+  officerId     String       @map("officer_id") @db.VarChar(30)
+  status        ActiveStatus
+  effectiveDate DateTime     @map("effective_date") @db.Date
+  endOfTerm     DateTime?    @map("end_of_term") @db.Date
+  reason        String       @default("") @db.VarChar(500)
+  changedBy     String?      @map("changed_by") @db.VarChar(30)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  officer Officer @relation(fields: [officerId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [changedBy], references: [id])
+
+  @@map("officer_status_changes")
+}
+
+// ─── Reference data ──────────────────────────────────────
 
 model Position {
-  id        Int             @id @default(autoincrement())
-  name      String          @unique @db.VarChar(255)
-  status    ReferenceStatus @default(ACTIVE)
-  createdAt DateTime        @default(now()) @map("created_at")
-  updatedAt DateTime        @updatedAt @map("updated_at")
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  officerTerms OfficerTerm[]
+  terms OfficerTerm[]
 
   @@map("positions")
 }
 
 model Committee {
-  id          Int             @id @default(autoincrement())
-  name        String          @unique @db.VarChar(255)
-  description String?         @db.Text
-  status      ReferenceStatus @default(ACTIVE)
-  createdAt   DateTime        @default(now()) @map("created_at")
-  updatedAt   DateTime        @updatedAt @map("updated_at")
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  officerTerms OfficerTerm[]
+  terms OfficerTerm[]
 
   @@map("committees")
 }
 
-model Branch {
-  id        Int             @id @default(autoincrement())
-  name      String          @unique @db.VarChar(255)
-  location  String?         @db.VarChar(500)
-  status    ReferenceStatus @default(ACTIVE)
-  createdAt DateTime        @default(now()) @map("created_at")
-  updatedAt DateTime        @updatedAt @map("updated_at")
+model CommitteeRole {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  officerTerms OfficerTerm[]
+  terms OfficerTerm[]
+
+  @@map("committee_roles")
+}
+
+model Branch {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  location  String   @default("") @db.VarChar(160)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  terms OfficerTerm[]
 
   @@map("branches")
 }
 
+model Unit {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  terms OfficerTerm[]
+
+  @@map("units")
+}
+
+model EducationalAttainment {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  education OfficerEducation[]
+
+  @@map("educational_attainments")
+}
+
+model CivilStatus {
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  officers Officer[]
+
+  @@map("civil_statuses")
+}
+
 model TrainingType {
-  id        Int             @id @default(autoincrement())
-  name      String          @unique @db.VarChar(255)
-  status    ReferenceStatus @default(ACTIVE)
-  createdAt DateTime        @default(now()) @map("created_at")
-  updatedAt DateTime        @updatedAt @map("updated_at")
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  name      String   @unique @db.VarChar(80)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   trainings Training[]
 
   @@map("training_types")
 }
 
-// ─── TRAININGS ───────────────────────────────────────────
+// ─── Trainings ───────────────────────────────────────────
 
 model Training {
-  id              Int            @id @default(autoincrement())
-  topic           String         @db.VarChar(500)
-  description     String?        @db.Text
-  venue           String?        @db.VarChar(500)
-  trainingDate    DateTime?      @map("training_date") @db.Date
-  trainingTypeId  Int?           @map("training_type_id")
-  trainingMode    TrainingMode?  @map("training_mode")
-  organizer       String?        @db.VarChar(255)
-  resourceSpeaker String?        @map("resource_speaker") @db.VarChar(255)
+  id              String         @id @default(cuid()) @db.VarChar(30)
+  title           String         @db.VarChar(200)
+  description     String         @db.Text
+  venue           String         @db.VarChar(200)
+  startDate       DateTime       @map("start_date") @db.Date
+  endDate         DateTime?      @map("end_date") @db.Date
+  trainingTypeId  String         @map("training_type_id") @db.VarChar(30)
+  mode            TrainingMode
+  organizer       String         @db.VarChar(160)
+  resourceSpeaker String         @default("") @map("resource_speaker") @db.VarChar(160)
   status          TrainingStatus @default(UPCOMING)
+  cancelReason    String         @default("") @map("cancel_reason") @db.VarChar(500)
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
   deletedAt       DateTime?      @map("deleted_at")
-  deletedBy       Int?           @map("deleted_by")
+  deletedBy       String?        @map("deleted_by") @db.VarChar(30)
   restoredAt      DateTime?      @map("restored_at")
-  restoredBy      Int?           @map("restored_by")
+  restoredBy      String?        @map("restored_by") @db.VarChar(30)
 
-  trainingType TrainingType?    @relation(fields: [trainingTypeId], references: [id])
+  trainingType TrainingType       @relation(fields: [trainingTypeId], references: [id], onDelete: Restrict)
   attendees    TrainingAttendee[]
 
+  @@index([deletedAt, status, startDate])
   @@map("trainings")
 }
 
-// ─── TRAINING ATTENDEES ──────────────────────────────────
-
 model TrainingAttendee {
-  id             Int       @id @default(autoincrement())
-  trainingId     Int       @map("training_id")
-  officerId      Int       @map("officer_id")
-  certificateUrl String?   @map("certificate_url") @db.VarChar(500)
-  attendedAt     DateTime  @default(now()) @map("attended_at")
+  id              String     @id @default(cuid()) @db.VarChar(30)
+  trainingId      String     @map("training_id") @db.VarChar(30)
+  officerId       String     @map("officer_id") @db.VarChar(30)
+  attendance      Attendance @default(PENDING)
+  /// Random stored file name, served through /api/files after a role check.
+  certificateFile String?    @map("certificate_file") @db.VarChar(100)
+  certificateSize Int?       @map("certificate_size")
+  certificateType String?    @map("certificate_type") @db.VarChar(40)
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
 
   training Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
-  officer  Officer  @relation(fields: [officerId], references: [id], onDelete: Cascade)
+  officer  Officer  @relation(fields: [officerId], references: [id], onDelete: Restrict)
 
   @@unique([trainingId, officerId])
   @@map("training_attendees")
 }
 
-// ─── NOTIFICATIONS ───────────────────────────────────────
+// ─── Notifications and audit ─────────────────────────────
 
+/// Notifications are worked out from live terms and trainings; a row here
+/// records that a user has read one.
 model Notification {
-  id          Int      @id @default(autoincrement())
-  userId      Int?     @map("user_id")
-  roleId      Int?     @map("role_id")
-  title       String   @db.VarChar(255)
-  description String   @db.Text
-  type        String   @db.VarChar(50)
-  isRead      Boolean  @default(false) @map("is_read")
-  link        String?  @db.VarChar(255)
-  createdAt   DateTime @default(now()) @map("created_at")
+  id        String   @id @default(cuid()) @db.VarChar(30)
+  userId    String   @map("user_id") @db.VarChar(30)
+  key       String   @map("notification_key") @db.VarChar(80)
+  readAt    DateTime @default(now()) @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  user User? @relation(fields: [userId], references: [id])
-  role Role? @relation(fields: [roleId], references: [id])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, key])
   @@map("notifications")
 }
 
-// ─── AUDIT LOGS ──────────────────────────────────────────
-
+/// Append-only: nothing in the application updates or deletes these rows.
 model AuditLog {
-  id          Int      @id @default(autoincrement())
-  userId      Int?     @map("user_id")
-  actionType  String   @map("action_type") @db.VarChar(50)
-  module      String   @db.VarChar(100)
-  description String   @db.Text
-  oldValues   String?  @map("old_values") @db.LongText
-  newValues   String?  @map("new_values") @db.LongText
-  ipAddress   String?  @map("ip_address") @db.VarChar(45)
-  createdAt   DateTime @default(now()) @map("created_at")
+  id          String      @id @default(cuid()) @db.VarChar(30)
+  userId      String?     @map("user_id") @db.VarChar(30)
+  userName    String      @map("user_name") @db.VarChar(120)
+  action      AuditAction
+  module      String      @db.VarChar(40)
+  description String      @db.VarChar(500)
+  recordId    String?     @map("record_id") @db.VarChar(30)
+  oldValues   Json?       @map("old_values")
+  newValues   Json?       @map("new_values")
+  ipAddress   String      @default("") @map("ip_address") @db.VarChar(45)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
 
   user User? @relation(fields: [userId], references: [id])
 
+  @@index([createdAt])
+  @@index([action, createdAt])
   @@map("audit_logs")
 }

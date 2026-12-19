@@ -1,62 +1,22 @@
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import { auth } from "@/lib/auth";
+import { getToken } from "next-auth/jwt";
+import { NextResponse, type NextRequest } from "next/server";
 
-// Role-based route access mapping
-const routePermissions: Record<string, string[]> = {
-  "/dashboard/users": ["Super Admin"],
-  "/dashboard/audit-trail": ["Super Admin"],
-  "/dashboard/officers": ["Super Admin", "Board Secretary"],
-  "/dashboard/trainings": ["Super Admin", "HR Development Specialist"],
-  "/dashboard/reference-data": ["Super Admin", "Board Secretary"],
-};
+const SECURE_COOKIE = "__Secure-authjs.session-token";
 
-export async function proxy(req: NextRequest) {
-  const { pathname } = req.nextUrl;
-
-  // Get the session using NextAuth auth()
-  const session = await auth();
-  const isLoggedIn = !!session?.user;
-  const userRole = session?.user?.role;
-
-  // Allow public assets and API routes
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api") ||
-    pathname.startsWith("/favicon") ||
-    pathname.startsWith("/logo") ||
-    pathname === "/login"
-  ) {
-    return NextResponse.next();
-  }
-
-  // Redirect unauthenticated users to login
-  if (!isLoggedIn && pathname !== "/login") {
-    return NextResponse.redirect(new URL("/login", req.url));
-  }
-
-  // Redirect authenticated users away from login
-  if (isLoggedIn && pathname === "/login") {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
-  }
-
-  // Redirect root to dashboard
-  if (isLoggedIn && pathname === "/") {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
-  }
-
-  // Check role-based access
-  if (isLoggedIn && userRole) {
-    for (const [route, allowedRoles] of Object.entries(routePermissions)) {
-      if (pathname.startsWith(route) && !allowedRoles.includes(userRole)) {
-        return NextResponse.redirect(new URL("/dashboard", req.url));
-      }
-    }
-  }
-
-  return NextResponse.next();
+/**
+ * First gate only: sends visitors without a session to the sign-in page. Every page and
+ * server action checks the account and role again against the database.
+ *
+ * It only reads the session. Auth.js's own wrapper also re-issues the cookie on every response,
+ * so a page still loading in the background during "Log out" would sign the person back in.
+ */
+export default async function proxy(req: NextRequest) {
+  const secureCookie = req.cookies.getAll().some((c) => c.name.startsWith(SECURE_COOKIE));
+  const token = await getToken({ req, secret: process.env.AUTH_SECRET, secureCookie });
+  if (token?.uid) return NextResponse.next();
+  // Server actions answer for themselves with a "session expired" message.
+  if (req.headers.has("next-action")) return NextResponse.next();
+  return NextResponse.redirect(new URL("/login", req.url));
 }
 
-export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|logo.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)).*)"],
-};
+export const config = { matcher: ["/dashboard/:path*"] };
